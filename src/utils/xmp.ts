@@ -1,7 +1,11 @@
 /**
- * Встраивание XMP (UTF-8) в JPEG и независимое чтение пакета.
- * Существующие APP0/APP1 (EXIF, XMP) и GPS удаляются — переносим только наши метаданные.
+ * Встраивание XMP (UTF-8) и EXIF GPS в JPEG.
+ * Существующие APP0/APP1 удаляются — GPS устройства не переносим.
  */
+
+import type { GeoCoords } from './gps'
+import { coordsToXmpStrings } from './gps'
+import { createExifGpsApp1 } from './exifGps'
 
 export interface XmpFields {
   title: string
@@ -9,6 +13,7 @@ export interface XmpFields {
   subjects: string[]
   language: string
   relation: string
+  gps?: GeoCoords | null
 }
 
 const XMP_NS = 'http://ns.adobe.com/xap/1.0/'
@@ -35,12 +40,24 @@ export function buildXmpPacket(fields: XmpFields): string {
   const relation = escapeXml(fields.relation)
   const subjectBlock = buildRdfBag(fields.subjects)
 
+  let gpsBlock = ''
+  if (fields.gps) {
+    const { latitude, longitude } = coordsToXmpStrings(fields.gps)
+    gpsBlock =
+      ` exif:GPSLatitude="${escapeXml(latitude)}"` +
+      ` exif:GPSLongitude="${escapeXml(longitude)}"` +
+      ` exif:GPSVersionID="2.3.0.0"`
+  }
+
   return (
     '<?xpacket begin="\uFEFF" id="W5M0MpCehiHzreSzNTczkc9d"?>' +
     '<x:xmpmeta xmlns:x="adobe:ns:meta/">' +
     '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">' +
     '<rdf:Description rdf:about=""' +
-    ' xmlns:dc="http://purl.org/dc/elements/1.1/">' +
+    ' xmlns:dc="http://purl.org/dc/elements/1.1/"' +
+    ' xmlns:exif="http://ns.adobe.com/exif/1.0/"' +
+    gpsBlock +
+    '>' +
     `<dc:title><rdf:Alt><rdf:li xml:lang="x-default">${title}</rdf:li></rdf:Alt></dc:title>` +
     `<dc:description><rdf:Alt><rdf:li xml:lang="x-default">${description}</rdf:li></rdf:Alt></dc:description>` +
     subjectBlock +
@@ -90,7 +107,7 @@ function concatUint8(parts: Uint8Array[]): Uint8Array {
   return out
 }
 
-/** Удаляет APP0 (JFIF) и APP1 (EXIF/XMP), чтобы не переносить GPS и данные устройства. */
+/** Удаляет APP0 (JFIF) и APP1 (EXIF/XMP), чтобы не переносить GPS устройства. */
 export function stripJpegMetadata(jpeg: Uint8Array): Uint8Array {
   if (jpeg.length < 4 || jpeg[0] !== 0xff || jpeg[1] !== 0xd8) {
     throw new Error('Файл не является корректным JPEG')
@@ -156,7 +173,12 @@ export function injectXmpIntoJpeg(jpeg: Uint8Array, fields: XmpFields): Uint8Arr
   const cleaned = stripJpegMetadata(jpeg)
   const packet = buildXmpPacket(fields)
   const xmpSegment = createApp1XmpSegment(packet)
-  return concatUint8([cleaned.subarray(0, 2), xmpSegment, cleaned.subarray(2)])
+  const segments: Uint8Array[] = [cleaned.subarray(0, 2)]
+  if (fields.gps) {
+    segments.push(createExifGpsApp1(fields.gps))
+  }
+  segments.push(xmpSegment, cleaned.subarray(2))
+  return concatUint8(segments)
 }
 
 export function extractXmpPacket(jpeg: Uint8Array): string | null {
@@ -199,7 +221,10 @@ function unescapeXml(value: string): string {
     .replace(/&amp;/g, '&')
 }
 
-export function parseXmpFields(packet: string): Partial<XmpFields> {
+export function parseXmpFields(packet: string): Partial<XmpFields> & {
+  gpsLatitude?: string
+  gpsLongitude?: string
+} {
   const pickAlt = (tag: string): string | undefined => {
     const re = new RegExp(
       `<dc:${tag}>\\s*<rdf:Alt>\\s*<rdf:li[^>]*>([\\s\\S]*?)</rdf:li>`,
@@ -225,11 +250,16 @@ export function parseXmpFields(packet: string): Partial<XmpFields> {
     for (const match of li) subjects.push(unescapeXml(match[1]))
   }
 
+  const gpsLat = packet.match(/exif:GPSLatitude="([^"]+)"/i)?.[1]
+  const gpsLon = packet.match(/exif:GPSLongitude="([^"]+)"/i)?.[1]
+
   return {
     title: pickAlt('title'),
     description: pickAlt('description'),
     language: pickBagFirst('language'),
     relation: pickBagFirst('relation'),
     subjects,
+    gpsLatitude: gpsLat ? unescapeXml(gpsLat) : undefined,
+    gpsLongitude: gpsLon ? unescapeXml(gpsLon) : undefined,
   }
 }

@@ -17,6 +17,7 @@ import {
   extractXmpPacket,
   parseXmpFields,
 } from '../src/utils/xmp.ts'
+import { extractGpsFromJpeg } from '../src/utils/exifGps.ts'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const outDir = join(__dirname, '..', 'tmp-verify')
@@ -74,6 +75,17 @@ function assert(cond: unknown, message: string): asserts cond {
     'https://yandex.ru/maps/213/moscow/geo/kommunarka/123/',
   )
   assert(geo.ok && geo.suggestedLocation !== null, 'geo-сегмент даёт подсказку локации')
+
+  const withLl = validateYandexMapsUrl(
+    'https://yandex.ru/maps/?ll=37.617635,55.755814&z=14',
+  )
+  assert(
+    withLl.ok &&
+      withLl.coords !== null &&
+      Math.abs(withLl.coords.latitude - 55.755814) < 1e-6 &&
+      Math.abs(withLl.coords.longitude - 37.617635) < 1e-6,
+    'координаты из ll=',
+  )
 }
 
 // 4. XMP: минимальный JPEG + inject + независимое чтение
@@ -110,12 +122,14 @@ function assert(cond: unknown, message: string): asserts cond {
   const description =
     'Стоматологическая услуга „Лечение кариеса“. Клиника — Demo & Co. Локация клиники — Коммунарка'
 
+  const gps = { latitude: 55.755814, longitude: 37.617635 }
   const withXmp = injectXmpIntoJpeg(minimalJpeg, {
     title,
     description,
     subjects: ['Лечение кариеса', 'Коммунарка', 'стоматология', 'Demo & Co'],
     language: 'ru-RU',
     relation: maps,
+    gps,
   })
 
   assert(withXmp.byteLength <= 1_000_000, `размер ${withXmp.byteLength} ≤ 1 МБ`)
@@ -134,6 +148,15 @@ function assert(cond: unknown, message: string): asserts cond {
   assert(fields.language === 'ru-RU', 'XMP language ru-RU')
   assert(fields.subjects?.includes('стоматология'), 'XMP subject содержит стоматология')
   assert(fields.description?.includes('Demo & Co'), 'амперсанд в XMP сохранён')
+  assert(!!fields.gpsLatitude && !!fields.gpsLongitude, 'XMP GPS строки')
+
+  const gpsRead = extractGpsFromJpeg(fromDisk)
+  assert(!!gpsRead, 'EXIF GPS прочитан')
+  assert(
+    Math.abs(gpsRead!.latitude - gps.latitude) < 1e-4 &&
+      Math.abs(gpsRead!.longitude - gps.longitude) < 1e-4,
+    `EXIF GPS ≈ ${gpsRead!.latitude}, ${gpsRead!.longitude}`,
+  )
 }
 
 if (failed > 0) {

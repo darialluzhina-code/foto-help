@@ -5,12 +5,14 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && node scripts/publish-offline.mjs",
     "preview": "vite preview",
     "test:verify": "tsx scripts/verify.mts",
     "test:e2e": "npm run build && node scripts/browser-verify.mjs"
   },
   "dependencies": {
+    "@fontsource/manrope": "^5.3.0",
+    "@fontsource/source-serif-4": "^5.3.1",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },
@@ -22,6 +24,7 @@
     "playwright": "^1.65.1",
     "tsx": "^4.19.3",
     "typescript": "~5.8.3",
-    "vite": "^6.3.5"
+    "vite": "^6.3.5",
+    "vite-plugin-singlefile": "^2.3.4"
   }
 }

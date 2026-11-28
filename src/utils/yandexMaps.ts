@@ -1,3 +1,5 @@
+import { extractCoordsFromYandexUrl, type GeoCoords } from './gps'
+
 const ALLOWED_HOST_SUFFIXES = [
   'yandex.ru',
   'yandex.com',
@@ -34,7 +36,7 @@ function isMapsRelatedPath(pathname: string, hostname: string): boolean {
 }
 
 export type YandexMapsValidation =
-  | { ok: true; url: string; suggestedLocation: string | null }
+  | { ok: true; url: string; suggestedLocation: string | null; coords: GeoCoords | null }
   | { ok: false; error: string }
 
 /**
@@ -81,6 +83,7 @@ export function validateYandexMapsUrl(raw: string): YandexMapsValidation {
     ok: true,
     url: parsed.toString(),
     suggestedLocation: extractExplicitLocation(parsed),
+    coords: extractCoordsFromYandexUrl(parsed),
   }
 }
 
